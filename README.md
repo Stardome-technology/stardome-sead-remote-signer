@@ -14,11 +14,11 @@ the data chain*.
 
 This mirror carries **compose + docs only** — no source and no image.
 Development, docs and the operator runbook live in
-[`stardome-sead-remote-signer-private`](https://github.com/Stardome-technology/stardome-sead-remote-signer-private):
+`stardome-sead-remote-signer-private`:
 
-- [`docs/01-charter-and-decisions.md`](https://github.com/Stardome-technology/stardome-sead-remote-signer-private/blob/dev/docs/01-charter-and-decisions.md) — charter, trust model, decision log.
-- [`docs/02-security-and-deployment.md`](https://github.com/Stardome-technology/stardome-sead-remote-signer-private/blob/dev/docs/02-security-and-deployment.md) — threat model, secrets, XMSS lifecycle, deployment shape.
-- [`docs/runbook.md`](https://github.com/Stardome-technology/stardome-sead-remote-signer-private/blob/dev/docs/runbook.md) — operator runbook (deploy, rotate, alarm).
+- `docs/01-charter-and-decisions.md` — charter, trust model, decision log.
+- `docs/02-security-and-deployment.md` — threat model, secrets, XMSS lifecycle, deployment shape.
+- `docs/runbook.md` — operator runbook (deploy, rotate, alarm).
 
 Images are built from the private repo and published to
 `ghcr.io/stardome-technology/stardome-sead/remote-signer` (publishing is a
