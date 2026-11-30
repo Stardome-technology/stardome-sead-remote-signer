@@ -1,0 +1,128 @@
+# sead-remote-signer — production pull-and-run compose (design D-C4).
+#
+# This is the PUBLIC-MIRROR compose: it PULLS the published multi-arch image
+# (no `build:` block — the image is built and published by the HUMAN from the
+# private repo, design D-C7 / rule 2026-11-01) and runs it MESH-ONLY: no
+# published ports, no public ingress; clients reach the container on the
+# external `sead-network` (OpenVPN mesh / private subnet) — docs/02 §3, D-B6.
+#
+# Placement note: developed in the private repo at this path so the public
+# mirror (`stardome-sead-remote-signer`) receives it 1:1 at its root (the
+# mirror is content-synced from private — mirror AGENTS.md hard rule 1).
+#
+# The hardening below is INLINED (not YAML anchors) because the fleet
+# `x-runtime`/`x-hardening` anchors live in `docker/docker-compose.yml` and
+# anchors cannot cross compose files; the values mirror that file exactly
+# (design D-C3) so the two stay consistent. Env-var names are aligned with
+# docs/runbook.md §1 (IMAGE_REGISTRY / SIGNER_IMAGE_TAG / SIGNER_IMAGE_DIGEST).
+#
+# Operator setup: copy `.env.example` to `.env` (file-secret PATHS only,
+# never values — docs/02 §4), fill in `SIGNER_ORG_ID`, and chown the key files
+# to 10001:10001 (fleet uid/gid, design D-C1). Relative secret paths resolve
+# against this file's directory (the repo root).
+#
+# SINGLE WRITER: never scale this service (XMSS leaf-index burn gate —
+# docs/02 §5). The `signer_state` volume IS the monotonicity store; losing or
+# restoring it is rotation territory — never casually `docker volume rm`.
+
+name: stardome-sead-remote-signer
+
+services:
+  signer:
+    # ── x-runtime equivalent (design D-C3) ──
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "5"
+    stop_grace_period: 30s
+    # ── x-hardening equivalent (design D-B7/D-C3) ──
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    cpus: "1.0"
+    pids_limit: 128
+
+    container_name: stardome-sead-remote-signer
+    env_file: .env
+
+    # Digest-pinned pull reference (design D-C2/D-C3), same parameterization
+    # as docker/docker-compose.yml and docs/runbook.md §1. Pin at deploy:
+    # bump SIGNER_IMAGE_TAG and SIGNER_IMAGE_DIGEST TOGETHER from the
+    # published multi-arch index:
+    #   docker buildx imagetools inspect \
+    #     ghcr.io/stardome-technology/stardome-sead/remote-signer:<tag>
+    # and take the `Digest:` under `Name:` (NOT a per-platform digest).
+    # TODO(publish): the all-zero digest is a placeholder — the image is not
+    # published yet (design Risks); a human pins the real digest after the
+    # first push (tasks 5.2).
+    image: ${IMAGE_REGISTRY:-ghcr.io/stardome-technology/stardome-sead}/remote-signer:${SIGNER_IMAGE_TAG:-0.1.0}@sha256:${SIGNER_IMAGE_DIGEST:-0000000000000000000000000000000000000000000000000000000000000000}
+
+    environment:
+      # All secret material is referenced by PATH only — values live in
+      # /run/secrets/* file-secrets, never in env/inspect (docs/02 §4/T6).
+      SIGNER_TLS_CA_FILE: /run/secrets/tls_ca
+      SIGNER_TLS_SERVER_CERT_FILE: /run/secrets/tls_server_cert
+      SIGNER_TLS_SERVER_KEY_FILE: /run/secrets/tls_server_key
+      SIGNER_SIGNING_KEY_FILE: /run/secrets/signer_signing_key
+      SIGNER_SIGNING_PUB_FILE: /run/secrets/signer_signing_pub
+      SIGNER_KEY_INDEX_DB: /var/lib/signer/key_index.sqlite
+      # org_id is PUBLIC per D-B6 (reported by /v1/health) → plain env.
+      SIGNER_ORG_ID: ${SIGNER_ORG_ID:?set SIGNER_ORG_ID in .env}
+      # The image default bind 127.0.0.1 is unreachable from the mesh; bind
+      # all interfaces INSIDE the container — the mesh/private network
+      # provides reachability. There are deliberately NO published ports.
+      SIGNER_LISTEN_HOST: "0.0.0.0"
+      # Optional bearer fallback (mTLS is the default auth, docs/02 §9.1):
+      # SIGNER_BEARER_TOKEN_FILE: /run/secrets/bearer_token
+
+    # MESH-ONLY: no `ports:` section — the container is reachable only via
+    # sead-network (external mesh bridge). Exposure guard in the mirror CI
+    # (design D-C6) fails the build if a published port ever appears.
+
+    secrets:
+      - signer_signing_key
+      - signer_signing_pub
+      - tls_ca
+      - tls_server_cert
+      - tls_server_key
+      # - bearer_token
+
+    volumes:
+      # Burn-gate SQLite (SIGNER_KEY_INDEX_DB) needs a writable directory for
+      # its journal files; under read_only: true the named volume is the only
+      # writable location. The image pre-creates /var/lib/signer 0700
+      # 10001:10001 so a fresh named volume inherits the ownership.
+      - signer_state:/var/lib/signer
+
+    networks:
+      - sead-network
+
+secrets:
+  # Host paths come from .env (paths only — docs/02 §4).
+  signer_signing_key:
+    file: ${SIGNER_SIGNING_KEY_FILE:?set in .env}
+  signer_signing_pub:
+    file: ${SIGNER_SIGNING_PUB_FILE:?set in .env}
+  tls_ca:
+    file: ${TLS_CA_FILE:?set in .env}
+  tls_server_cert:
+    file: ${TLS_SERVER_CERT_FILE:?set in .env}
+  tls_server_key:
+    file: ${TLS_SERVER_KEY_FILE:?set in .env}
+  # bearer_token:
+  #   file: ${BEARER_TOKEN_FILE:?set in .env}
+
+volumes:
+  signer_state:
+
+networks:
+  # Shared fleet bridge (design D-C3), matching the gateway/broker/explorer
+  # remote composes — created once by the SEAD stack, referenced here.
+  sead-network:
+    name: sead-network
+    external: true
