@@ -1,10 +1,5 @@
 # Remote signer — integrator guide
 
-> **Skeleton (task 2.1).** Section structure per the change design
-> (`add-remote-signer-integrator-guide`, design.md). Sections are filled by
-> tasks 2.2–2.4; every claim will cite its source file/section so future drift
-> is detectable.
-
 Scope lock: this guide covers the **sign-only** surface — exactly
 `POST /v1/sign`, `GET /v1/identity`, `GET /v1/health`. There is **no
 `/v1/verify` endpoint** (decision, not omission — see §7). Examples are
@@ -239,9 +234,62 @@ scope (D2). This is a decision, not an omission; see §7.
 
 ## 5. `0x12` vs `0xF001`, and "endorsement" disambiguation
 
-Stub (task 2.4): table of the public-guide `0x12` keygen class vs the signer's
-`0xF001` identity OID (assessment Gap A), plus the endorsement-name
-disambiguation — module endorsement vs signer self-endorsement (Gap B).
+### 5.1 Two OIDs, one key
+
+The public `stardome-sead` README (Step 1) tells you to generate software
+DAG keys with `--oid 0x12`. The remote signer is keyed with
+`keygen --software-signer` instead (§2). These are not competing options:
+`0x12` is the **crypto parameter set**, `0xF001` is the **trust class**
+(assessment Gap A; `stardome-sead-private` doc 11 §1 and doc 13).
+
+| | `0x12` | `0xF001` |
+|---|---|---|
+| Role | SEAD DAG (org, edge, auth tokens) | software-signer attestation |
+| Trust | **internal** (SEAD-native) | **external** (software-signed) |
+| XMSS variant | XMSS-SHAKE256_20_256 | XMSS-SHAKE256_20_256 (same params) |
+| Attestation schema | — (DAG envelopes) | **2.0.1** |
+| Produced by | `keygen --oid 0x12` | `keygen --software-signer` |
+| Consumed by | sead-core (org/edge) | the DAG, as an opaque artifact |
+
+One key carries both: the signer's SK **keeps crypto OID `0x12`
+internally** (the service gates on the `0x00000012` prefix at load,
+`lib/key_manager.cpp`), and only the **transmitted pk** carries the
+identity tag `0xF001` — the service rewrites the pk's 4-byte OID prefix at
+load via the `sead::rewrite_pk_oid_prefix` shim (design D-A2, the WP-A
+prefix-rewrite shim). Everything the outside world sees is the rewritten
+form: the attestation's `xmss_pk`, `/v1/identity`'s `pk_hex` (§3.2), and
+`signer_id = SHAKE256(rewritten pk: OID ‖ root ‖ PUB_SEED)`
+(`lib/key_manager.h`).
+
+Schema caution: the software class is attestation schema **2.0.1**.
+`2.0.0` is the **hardware** v2 schema — never mix the two (doc 11 §3.1).
+
+Genesis gate: an org-genesis endorsement whose pk prefix is the
+DAG-internal OID `0x12` is **rejected** (`ERR_INVALID_BODY`, "endorsement
+scheme is not an attestation class") — a DAG key can never endorse an org.
+A `0xF001`-pk endorsement passes the scheme gate exactly like hardware
+`0x05` (doc 14 §4.1, `add-scheme-registry-hardening`).
+
+### 5.2 "Endorsement" — three things, one word
+
+The word is overloaded (assessment Gap B). In this guide **"endorsement"
+always means signer self-endorsement** (§2 checklist):
+
+| Term | Producer | Class | Tool / authoritative doc |
+|---|---|---|---|
+| **Module endorsement** (genesis) | hardware module | `0x05` | UART `FLAG_SIGN`; `docs/remote-endorsement.md`, doc 14 §1–§3 |
+| **Signer self-endorsement** | the software signer's own SK | `0xF001` | `signer-endorse` CLI, runbook §4 |
+| **DAG-internal** (rejection term) | — | `0x12` | genesis scheme gate wording, doc 14 §4.1 |
+
+Both endorsements attest the same org-genesis body
+`[org_id, org_pk, not_before, not_after]` (signature over its 32-byte
+`merkle_root`) and both feed `gen-bootstrap org-genesis
+--attestation-file` — but they are produced by **different keys, different
+classes, different tools**. Do not read `remote-endorsement.md` ("Remote
+module endorsement") as "the remote signer's endorsement"; the signer's
+step is consistently called **self-endorsement** here and in the runbook.
+The `0xF001` class facts are documented in `stardome-sead-private` docs
+01, 11, 13 and 14 — this guide links them, it does not duplicate them.
 
 ## 6. Integrator checklist + worked example
 
@@ -373,7 +421,32 @@ resp = requests.post(
 
 ## 7. Verification is yours
 
-Stub (task 2.4): verification is strictly the integrator's own flow — the
-signer exposes no `/v1/verify` endpoint, by decision. Covers the
-`SOFTWARE_SIGNED` verdict, the `0xF001` retention rule, and why no verify
-endpoint exists.
+The signer returns bytes. **Verifying them is strictly your own flow** —
+this is a decision, not an omission, and it holds at both ends of the path.
+
+**No `/v1/verify`, by decision.** The signer is sign-only (scope lock D2,
+§4): it exposes exactly three endpoints (§3) and none of them verifies.
+SEAD itself likewise runs no general-purpose verification service for
+external requests (doc 11 §2.2); the gateway's internal `/verify` exists
+only for the node's own accountability/audit consistency and must not be
+treated as an integrator API (doc 11 §2.3). There is nothing to call —
+build the check into your host app.
+
+**What "verify" means for a software attestation.** Check the XMSS
+signature under the `0xF001` identity-prefixed pk you pinned via
+`GET /v1/identity` (§3.2), decoding with attestation schema **2.0.1**
+(§5.1). The machine-visible class marker on the verifier side is the
+**`SOFTWARE_SIGNED` verdict**: present the software and hardware classes
+distinctly end-to-end, because the software class's root of trust is **key
+custody + single-writer discipline**, not a device-bound PUF — the
+hardware class's "cannot fake" property does not extend to it
+(doc 11 §2.0 caveat, doc 01).
+
+**Retention rule — the scheme never goes away.** Once any `0xF001`
+attestation is committed, the attestation bytes are **immutable** in the
+DAG and `0xF001` verification support is **never disable-able** — exactly
+the rule that already applies to hardware `0x05` (doc 11 §1 and §3,
+scheme-registry hardening). Practical consequences for you: your verifier
+must stay `0xF001`-aware for the lifetime of any deployment that ever
+committed one of these attestations; key rotation changes the key, never
+the scheme (§5.1, runbook §5.1).
