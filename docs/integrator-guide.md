@@ -26,13 +26,117 @@ software-signer class facts link to existing docs rather than duplicating.
 
 ## 3. API reference
 
-Stub (task 2.2): exactly three endpoints, derived from `lib/sign_service.h` /
-`lib/status_service.h` at the shipped version:
+Exactly three endpoints exist — `POST /v1/sign`, `GET /v1/identity`,
+`GET /v1/health`. There is no ingest, no pin, no passthrough endpoint, and no
+`/v1/verify` (§7). All bodies are JSON (`application/json`). Each subsection
+below cites the header it is derived from, at the shipped version.
 
-- `POST /v1/sign` — request/response JSON, error taxonomy, strict-base64
-  rule, server-set fields.
-- `GET /v1/identity` — protected; identity and key state.
-- `GET /v1/health` — no auth, no secrets.
+### 3.1 `POST /v1/sign`
+
+Source: `lib/sign_service.h`.
+
+Request fields (all byte fields are strict base64 strings — see §3.4):
+
+| Field | Required | Meaning |
+|---|---|---|
+| `ext_id` | yes, non-empty | external id of the record being attested |
+| `data_items` | yes, 1..25 entries | array of base64-encoded CBOR items (opaque to the signer; each is strictly parsed and canonicalized during validation) |
+| `previous_att` | optional | base64 previous attestation (chaining) |
+| `nonce` | optional | base64 caller-supplied nonce; if absent the server generates one (see §3.5) |
+| `chain_data` | optional | base64 chain data |
+
+Unknown request fields are **rejected** (`invalid_body`): a caller-supplied
+Merkle root, signature, or tree field is impossible by design. Limits: at most
+25 `data_items` (the tree's source-slot count), and every decoded byte field
+is capped at 64 KiB.
+
+Success response (HTTP 200):
+
+| Field | Meaning |
+|---|---|
+| `attestation_b64` | base64 of the signed attestation envelope |
+| `index` | the burned XMSS leaf index used for this attestation |
+| `signer_id` | hex signer identity (see §3.3) |
+
+Error taxonomy (source: `lib/sign_service.h` — wire strings exactly these):
+
+| `{"error": ...}` | HTTP status | Typical cause |
+|---|---|---|
+| `invalid_body` | 400 | JSON shape, base64, or CBOR well-formedness failure; unknown field; over-limit |
+| `key_exhausted` | 503 | the one-time key has no unburned leaves left |
+| `internal` | 500 | server-side failure (see the poisoned-state note below) |
+
+Ordering guarantees (source: `lib/sign_service.h`, normative pipeline
+`auth → validate body → burn gate → build → sign → persist → response`):
+
+- Authentication is checked **before** any key state is touched (§4); a 401
+  burns nothing.
+- Validation (JSON shape, base64, CBOR canonicality) happens **before** any
+  keystore touch: a request that fails validation can never burn a leaf.
+- There is **no deduplication**: a retried request legitimately burns a new
+  leaf. Design your retries accordingly.
+- The signer holds one exclusive writer per key (single burn→sign→commit
+  sequence under a mutex). If a signing operation ever corrupts the live key
+  state, every subsequent request fails `internal` until restart (fail
+  closed; the last persisted state is the recovery point).
+
+### 3.2 `GET /v1/identity`
+
+Source: `lib/status_service.h`.
+
+Protected by the same authentication gate as `POST /v1/sign` (§4). Response
+fields (the schema is **closed** — no field outside this list is ever
+emitted):
+
+| Field | Meaning |
+|---|---|
+| `pk_hex` | hex of the transmitted XMSS public key (software-signer identity class — see §5) |
+| `org_id` | organization id (configured server-side, required at startup) |
+| `scheme` | fixed string `"XMSS-SHAKE256_20_256 (software signer)"` |
+| `signer_id` | hex signer identity (see §3.3) |
+| `leaves_used` | burned leaf count |
+| `leaves_total` | total leaves in the tree |
+| `percent` | `leaves_used / leaves_total` as a percentage |
+| `index_monotonic_ok` | boolean restored-volume detector: `false` means the persisted index went backwards (e.g. a restored stale volume) — treat as a fail-closed operational signal |
+
+### 3.3 `GET /v1/health`
+
+Source: `lib/status_service.h`.
+
+**No authentication** (by design) and **no secrets**: this endpoint reads only
+public values. Response fields (closed schema):
+
+| Field | Meaning |
+|---|---|
+| `status` | `"ok"`, or `"key_exhausted"` when `leaves_used >= leaves_total` |
+| `signer_id` | hex signer identity: `SHAKE256(pk)`, hex-encoded — stable across both endpoints and derived from the transmitted public key |
+| `org_id` | as in §3.2 |
+| `scheme` | as in §3.2 |
+| `leaves_used` / `leaves_total` / `percent` | as in §3.2 |
+| `index_monotonic_ok` | as in §3.2 |
+| `version` | build version of the signer |
+
+Poll this endpoint to detect key exhaustion and stale-restore conditions
+before they surface as `503 key_exhausted` on `/v1/sign`.
+
+### 3.4 Base64 rule
+
+Source: `lib/sign_service.h`.
+
+Every byte field on the wire uses **strict RFC 4648 base64**: padding
+required, canonical trailing bits (zero), standard alphabet only. Any
+deviation — missing padding, non-canonical trailing bits, URL-safe alphabet —
+is rejected as `invalid_body` (400) before any key state is touched.
+
+### 3.5 Server-set fields
+
+Source: `lib/sign_service.h`.
+
+These attestation fields are set by the signer and are **never
+caller-controlled**: `timestamp` (unix seconds), `counter` (the burned leaf
+index), `xmss_pk`, `tree`, and `nonce` when the request omits it (16 random
+bytes). A caller may supply `nonce`; everything time-, index-, and
+key-related is server-authoritative.
 
 ## 4. Auth model
 
