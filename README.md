@@ -13,6 +13,11 @@ the data chain*.
 ## What lives where
 
 This mirror carries **compose + docs only** — no source and no image.
+
+- [`docs/integrator-guide.md`](docs/integrator-guide.md) — integrator guide
+  for the remote signer: end-to-end path, API reference, auth model, and
+  worked `curl` / Python examples.
+
 Development, docs and the operator runbook live in
 `stardome-sead-remote-signer-private`:
 
