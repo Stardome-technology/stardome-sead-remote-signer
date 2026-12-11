@@ -1,0 +1,12 @@
+# CMake build trees
+build/
+build-*/
+cmake-build-*/
+
+# test scratch
+*.sqlite
+
+# key material + local compose env (docs/02 §4: keys/ git-ignored)
+keys/
+.env
+docker/.env
