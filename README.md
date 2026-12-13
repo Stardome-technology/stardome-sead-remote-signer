@@ -10,6 +10,14 @@ the data chain*.
 > Its output is a **lower assurance class** than hardware attestation and stays
 > visible as such end-to-end — never laundered into a hardware verdict.
 
+The remote signer is **complementary to the `stardome-broker`**: the broker is
+boilerplate that demonstrates the *hardware* signing path (module integration
+happens in your proprietary firmware, and connecting to your edge services is
+also on you), while the remote signer is a **maintained, ready-to-deploy**
+software signer for integrators who already run the SEAD stack and need to
+sign server-side data — including data that incorporates source artifacts
+signed by hardware modules of other observed orgs.
+
 ## What lives where
 
 This mirror carries **compose + docs only** — no source and no image.
@@ -17,6 +25,10 @@ This mirror carries **compose + docs only** — no source and no image.
 - [`docs/integrator-guide.md`](docs/integrator-guide.md) — integrator guide
   for the remote signer: end-to-end path, API reference, auth model, and
   worked `curl` / Python examples.
+- [`docs/deploy-bind-edge.md`](docs/deploy-bind-edge.md) — deploy & bind
+  walkthrough: topologies (local vs remote to the edge), enrollment
+  (self-endorsement + re-genesis), container deploy, smoke test, and the
+  endpoint call list.
 
 Development, docs and the operator runbook live in
 `stardome-sead-remote-signer-private`:
@@ -32,7 +44,9 @@ committed here.
 
 ## Deploy
 
-The mirror ships the production pull-and-run compose:
+The mirror ships the production pull-and-run compose. For the full
+step-by-step (keygen → enrollment → mTLS → deploy → smoke test), see
+[`docs/deploy-bind-edge.md`](docs/deploy-bind-edge.md).
 
 - [`docker-compose.remote.yml`](docker-compose.remote.yml) — pulls the
   digest-pinned multi-arch image and runs it **mesh-only**: no published ports,
