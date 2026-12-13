@@ -100,8 +100,17 @@ endorsements. Reuse the **exact same** `not_before`/`not_after` window as the
 current genesis — then every prior endorsement stays byte-identical and is
 re-submitted unchanged (window-reuse trick).
 
+> **Deploying the whole stack at once?** If your org has **no genesis yet**,
+> skip steps 2–3 below: generate and self-endorse the signer key *before*
+> the first `org-genesis` and list `endorse_signer.cbor` among its
+> `--attestation-file` entries. The revoke + re-genesis dance below is only
+> needed when the org **already has an active genesis** — its org key is
+> live and the duplicate gate refuses a second genesis until the key is
+> revoked.
+
 ```sh
-# 1. self-endorsement (offline; burns exactly one leaf; produces the burn-gate DB)
+# 1. self-endorsement (local-only — this command never contacts the SEAD
+#    service; burns exactly one leaf; produces the burn-gate DB)
 signer-endorse \
     --sk-file signer_signing_key --pk-file signer_signing_pub \
     --org-id <org_id_hex> \
@@ -117,7 +126,9 @@ hardware endorsers used (see `stardome-sead-private` doc 14 §1; the
 `stardome-client endorse` builder prints it).
 
 ```sh
-# 2. revoke the current org key (brief planned gap)
+# 2. (existing genesis only) revoke the current org key (brief planned gap):
+#    required because the org key is live and a second genesis would hit the
+#    duplicate gate. Skip 2–3 entirely for a first-time genesis.
 gen-bootstrap org-key-revoke \
     --org-signing-key <org_sk_hex> --org-public-key <org_pk_hex> \
     --key-index-db org_key_index.sqlite --out-file revoke.hex
@@ -149,6 +160,16 @@ openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -sha256 \
     -keyout ca.key -out ca.pem -subj "/CN=<org>-signer-ca"
 # server + client certs: see runbook §2 (serverAuth / clientAuth EKUs)
 ```
+
+This CA is **independent** of the gateway's public TLS certificate: the
+gateway terminates its own TLS on `:30080` from `./secrets` (see
+[`stardome-sead` docs/setup-vps.md](https://github.com/Stardome-technology/stardome-sead/blob/main/docs/setup-vps.md)
+and the node playbook's
+[`gateway_tls` role](https://github.com/Stardome-technology/stardome-sead-node-playbook#gateway_tls),
+modes `provided` / ACME). The signer's mTLS CA is a private mesh-internal CA
+— the same trust pattern the fleet uses for peer gateways behind a private CA
+(`GATEWAY_PEER_CA_CERT`) — trusted only by your signer clients and never
+exposed publicly.
 
 ### 3.4 Deploy the container
 
