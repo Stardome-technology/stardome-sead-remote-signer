@@ -32,9 +32,10 @@ runbook/doc rather than duplicating it — the runbook is
 
 1. **Generate the signer key** — `keygen --software-signer` (identity OID
    `0xF001`, crypto OID `0x12`; height-20, ~15 min/key) → runbook §3.
-2. **Self-endorse** — `signer-endorse` signs the org-genesis endorsement with
-   the same SK the service will serve with; burns exactly one leaf and
-   produces the burn-gate DB that seeds the service volume → runbook §4.
+2. **Enroll** — your org operator enrolls the signer key under the org
+   genesis (procedure not published) and hands you the burn-gate DB
+   (`key_index.sqlite`) that seeds the service volume →
+   [deploy-bind-edge.md](deploy-bind-edge.md) §3.2.
 3. **Deploy + get your client cert** — mesh-only deployment; one client cert
    per integrator service → runbook §1 and §2.
 4. **Confirm identity** — `GET /v1/identity` (§3.2): check `signer_id`,
@@ -57,8 +58,8 @@ stay verifiable forever (retention rule — §7; `stardome-sead-private` doc 11
 
 ## 2. Prerequisites
 
-Everything here must exist before your first sign call. Keygen, endorsement,
-and cert-issuance **commands** live in the operator runbook
+Everything here must exist before your first sign call. Keygen and
+cert-issuance **commands** live in the operator runbook
 (`docs/runbook.md`, `stardome-sead-remote-signer-private`); `0xF001`
 software-signer **class facts** live in `stardome-sead-private` docs 01, 11,
 13 and 14 (`docs/14-module-endorsement-and-org-lifecycle.md`). This guide
@@ -73,17 +74,15 @@ Checklist:
   CPU-heavy: budget ~15 min, run once, never in a loop.
 - [ ] **Org key** (DAG class `0x12`) if the org does not already have one
   (runbook §3).
-- [ ] **Self-endorsement** — `signer-endorse` signs the org-genesis
-  endorsement `[org_id, org_pk, not_before, not_after]` with the signer SK
-  (runbook §4). This burns exactly one leaf and produces the
+- [ ] **Signer enrollment** — performed by your org operator: the signer
+  key is endorsed under the org genesis and you receive the
   `key_index.sqlite` burn-gate DB that must seed the service volume
-  (runbook §1). Genesis accepts `0xF001`-pk endorsements and rejects
-  internal-class ones; the endorsement structure is doc 14 §1. Do not
-  confuse this flow with the hardware **module endorsement** — different
-  keys, classes, and tools (§5, Gap B). **Deprecated:** software
-  self-endorsement is a transitional accommodation for orgs without a
-  hardware module; plan the move to hardware module endorsement (see
-  [deploy-bind-edge.md](deploy-bind-edge.md) §3.2).
+  (runbook §1). The procedure involves the org signing key and endorsement
+  policy, so it is not published; see
+  [deploy-bind-edge.md](deploy-bind-edge.md) §3.2. Genesis accepts
+  `0xF001`-pk endorsements and rejects internal-class ones (doc 14 §1).
+  Software enrollment is a transitional accommodation — plan the move to
+  hardware module endorsement (§5.2).
 - [ ] **Client cert** — one per integrator service, issued by the
   self-managed signer CA; the service pins that CA via
   `SIGNER_TLS_CA_FILE` (runbook §2). You need `ca.pem`, `client.pem`,
@@ -276,12 +275,13 @@ A `0xF001`-pk endorsement passes the scheme gate exactly like hardware
 ### 5.2 "Endorsement" — three things, one word
 
 The word is overloaded (assessment Gap B). In this guide **"endorsement"
-always means signer self-endorsement** (§2 checklist):
+always means the signer enrollment endorsement** (performed by the org
+operator, §2 checklist):
 
 | Term | Producer | Class | Tool / authoritative doc |
 |---|---|---|---|
 | **Module endorsement** (genesis) | hardware module | `0x05` | UART `FLAG_SIGN`; `docs/remote-endorsement.md`, doc 14 §1–§3 |
-| **Signer self-endorsement** | the software signer's own SK | `0xF001` | `signer-endorse` CLI, runbook §4 |
+| **Signer enrollment endorsement** | the software signer's own SK | `0xF001` | operator procedure (not published) |
 | **DAG-internal** (rejection term) | — | `0x12` | genesis scheme gate wording, doc 14 §4.1 |
 
 Both endorsements attest the same org-genesis body
@@ -299,8 +299,8 @@ The `0xF001` class facts are documented in `stardome-sead-private` docs
 The to-do list (source: assessment §4), condensed:
 
 1. Generate the signer key (§2) — `keygen --software-signer`.
-2. Self-endorse and seed the burn-gate DB into the service volume (§2,
-   runbook §4 → §1).
+2. Operator enrollment; seed the delivered burn-gate DB into the service
+   volume (§2, deploy-bind-edge §3.2 → runbook §1).
 3. Deploy the signer mesh-only; issue one client cert per integrator
    service (§2, runbook §1–§2).
 4. `GET /v1/identity` — confirm `signer_id` / `org_id` before signing.
