@@ -26,9 +26,8 @@ This mirror carries **compose + docs only** — no source and no image.
   for the remote signer: end-to-end path, API reference, auth model, and
   worked `curl` / Python examples.
 - [`docs/deploy-bind-edge.md`](docs/deploy-bind-edge.md) — deploy & bind
-  walkthrough: topologies (local vs remote to the edge), enrollment
-  (self-endorsement + re-genesis), container deploy, smoke test, and the
-  endpoint call list.
+  walkthrough: topologies (local vs remote to the edge), operator-performed
+  enrollment, container deploy, smoke test, and the endpoint call list.
 
 Development, docs and the operator runbook live in
 `stardome-sead-remote-signer-private`:

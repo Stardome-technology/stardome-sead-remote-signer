@@ -72,8 +72,8 @@ published port). It is a key-holding service; the mesh *is* its perimeter.
 ## 3. Deploy procedure (one org, one signer)
 
 Prereqs: the SEAD stack is up and the org has a live `org_genesis` (see the
-`stardome-sead` public bootstrap docs). You need the org's **public key** and,
-for the genesis steps, the org **signing key** (operator-held).
+`stardome-sead` public bootstrap docs). Enrollment (§3.2) is performed by the
+org's operator; you receive the enrollment material from them out-of-band.
 
 ### 3.1 Generate the signer key (once per signer)
 
@@ -92,62 +92,32 @@ sed -n 's/^PUBLIC_KEY=//p' signer_v1.keygen.txt | tr -d '\n' | xxd -r -p > signe
 chmod 0400 signer_signing_key
 ```
 
-### 3.2 Enroll the signer under the org (self-endorsement + re-genesis)
+### 3.2 Enroll the signer under the org (operator task)
 
-The enrolled set is **append-only**: adding a signer key means re-issuing
-`org_genesis` with the signer's self-endorsement added to the existing
-endorsements. Reuse the **exact same** `not_before`/`not_after` window as the
-current genesis — then every prior endorsement stays byte-identical and is
-re-submitted unchanged (window-reuse trick).
+The signer key must be **enrolled under the org's genesis** before the
+service can produce verifiable attestations. Enrollment is performed by the
+org's operator (Stardome or your own security team): the procedure involves
+the org signing key and endorsement policy decisions, so it is **not
+published here**.
 
-> **Deploying the whole stack at once?** If your org has **no genesis yet**,
-> skip steps 2–3 below: generate and self-endorse the signer key *before*
-> the first `org-genesis` and list `endorse_signer.cbor` among its
-> `--attestation-file` entries. The revoke + re-genesis dance below is only
-> needed when the org **already has an active genesis** — its org key is
-> live and the duplicate gate refuses a second genesis until the key is
-> revoked.
+What you receive from the operator (out-of-band — treat as key material):
 
-```sh
-# 1. self-endorsement (local-only — this command never contacts the SEAD
-#    service; burns exactly one leaf; produces the burn-gate DB)
-signer-endorse \
-    --sk-file signer_signing_key --pk-file signer_signing_pub \
-    --org-id <org_id_hex> \
-    --not-before <NB> --not-after <NA> \
-    --merkle-root <root_hex32> \
-    --key-index-db key_index.sqlite \
-    --out-file endorse_signer.cbor
-```
+- the signer **SK/PK file secrets** (§3.1), unless the operator generated
+  them on your behalf;
+- `key_index.sqlite` — the burn-gate DB in its birth state, which **must
+  seed the service state volume** (§3.4); starting the service with a fresh
+  DB against an enrolled SK risks re-signing a burned leaf;
+- confirmation that the org genesis now lists the signer (the operator
+  handles all genesis-side steps).
 
-`<root_hex32>` is the 32-byte Merkle root over the genesis window
-`[org_id, org_pk, not_before, not_after]` — the same construction your
-hardware endorsers used (see `stardome-sead-private` doc 14 §1; the
-`stardome-client endorse` builder prints it).
-
-```sh
-# 2. (existing genesis only) revoke the current org key (brief planned gap):
-#    required because the org key is live and a second genesis would hit the
-#    duplicate gate. Skip 2–3 entirely for a first-time genesis.
-gen-bootstrap org-key-revoke \
-    --org-signing-key <org_sk_hex> --org-public-key <org_pk_hex> \
-    --key-index-db org_key_index.sqlite --out-file revoke.hex
-# POST revoke.hex to sead-core /events
-
-# 3. re-genesis: existing endorsements (unchanged) + the new signer
-gen-bootstrap org-genesis \
-    --org-id <org_id_hex> \
-    --org-signing-key <org_sk_hex> --org-public-key <org_pk_hex> \
-    --attestation-file endorse_hw_0.cbor \        # every prior endorsement,
-    --attestation-file endorse_hw_1.cbor \        # re-submitted byte-identical
-    --attestation-file endorse_signer.cbor \      # the new software signer
-    --not-before <NB> --not-after <NA> \
-    --key-index-db org_key_index.sqlite --out-file genesis_2.hex
-# POST genesis_2.hex to sead-core /events
-```
-
-Existing `edge_authorization`s remain valid (they bind the org key's window,
-not a genesis event id).
+> **Policy.** Software enrollment is a **transitional accommodation** for
+> orgs that begin a deployment before a Stardome hardware module is
+> available. The canonical endorsement is a hardware module endorsement —
+> a module is unclonable and remains a challengeable, device-bound witness
+> for its whole life, while a software key held as a file offers no such
+> guarantee (compromise is undetectable and its only remedy is org
+> rotation). Plan the move to hardware module endorsement as soon as a
+> module is available.
 
 ### 3.3 mTLS material
 
@@ -190,9 +160,8 @@ TLS_SERVER_KEY_FILE=./keys/server.key
 ```
 
 Place the material in `keys/`, fix ownership for the container uid, and
-**seed the burn-gate DB** (the `key_index.sqlite` from §3.2 is the birth
-state of the monotonicity store — starting the service with a fresh DB
-against an endorsed SK risks re-signing the endorsed leaf):
+**seed the burn-gate DB** (the `key_index.sqlite` delivered in §3.2 is the
+birth state of the monotonicity store):
 
 ```sh
 chown 10001:10001 keys/* && chmod 0400 keys/*
