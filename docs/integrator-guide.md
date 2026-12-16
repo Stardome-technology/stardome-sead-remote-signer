@@ -80,7 +80,10 @@ Checklist:
   (runbook §1). Genesis accepts `0xF001`-pk endorsements and rejects
   internal-class ones; the endorsement structure is doc 14 §1. Do not
   confuse this flow with the hardware **module endorsement** — different
-  keys, classes, and tools (§5, Gap B).
+  keys, classes, and tools (§5, Gap B). **Deprecated:** software
+  self-endorsement is a transitional accommodation for orgs without a
+  hardware module; plan the move to hardware module endorsement (see
+  [deploy-bind-edge.md](deploy-bind-edge.md) §3.2).
 - [ ] **Client cert** — one per integrator service, issued by the
   self-managed signer CA; the service pins that CA via
   `SIGNER_TLS_CA_FILE` (runbook §2). You need `ca.pem`, `client.pem`,

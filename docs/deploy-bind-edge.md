@@ -94,6 +94,18 @@ chmod 0400 signer_signing_key
 
 ### 3.2 Enroll the signer under the org (self-endorsement + re-genesis)
 
+> **Deprecation note.** Software-signer self-endorsement is a
+> **transitional accommodation**: it exists so an org can begin a
+> deployment before a Stardome hardware module is available. The canonical
+> endorsement is a **hardware module endorsement** — a module is
+> unclonable, so its endorsement remains a device-bound witness that can
+> be challenged and re-verified for the life of the module, while a
+> software key held as a file offers no such guarantee (compromise is
+> undetectable and forces org rotation). Orgs that bootstrap with a
+> software signer are expected to endorse with a hardware module as soon
+> one is available (append-only re-genesis, same window — steps 2–3
+> below). Treat software self-endorsement as **deprecated**.
+
 The enrolled set is **append-only**: adding a signer key means re-issuing
 `org_genesis` with the signer's self-endorsement added to the existing
 endorsements. Reuse the **exact same** `not_before`/`not_after` window as the
